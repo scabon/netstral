@@ -1,22 +1,50 @@
 // Netstral - données du changelog, affichées dans la vue « Changelog » de la
 // pop-up (extension/changelog.js -> window.NetstralChangelog).
-// Entrées, plus récente en premier : { h: "vX.Y.Z — titre", p: "paragraphe (texte brut, rendu via textContent)" }.
-// La première entrée doit matcher la version du manifest (tools/check-changelog.py).
-window.NetstralChangelog = [
+// Entrées, plus récente en premier : { h: {fr, en}, p: {fr, en} } (texte brut,
+// rendu via textContent) ; la pop-up choisit la langue résolue, fallback fr.
+// La première entrée doit matcher la version du manifest (tests/changelog-smoke.mjs).
+const NetstralChangelogData = [
   {
-    h: "v1.0.3 — Lien Source vers le dépôt GitHub",
-    p: "La vue À propos affiche désormais un lien « Source : github.com/scabon/netstral » vers le code source de l'extension, désormais public — couleur de lien lisible (accent, état visité inclus).",
+    h: {
+      fr: "v1.0.3 — Lien Source vers le dépôt GitHub",
+      en: "v1.0.3 — Source link to the GitHub repo",
+    },
+    p: {
+      fr: "La vue À propos affiche désormais un lien « Source : github.com/scabon/netstral » vers le code source de l'extension, désormais public — couleur de lien lisible (accent, état visité inclus).",
+      en: "The About view now shows a \"Source: github.com/scabon/netstral\" link to the extension's source code, now public — readable link color (accent, visited state included).",
+    },
   },
   {
-    h: "v1.0.2 — Notif « quota réinitialisé » encore plus fiabilisée",
-    p: "La notification de reset ne se déclenche désormais que quand la période de facturation avance réellement : une lecture de resetAt invalide (nombre 0/epoch — Date.parse(0) vaut l'an 2000 et passait le filtre de la v1.0.1, chaîne illisible, date antérieure à 2020), une oscillation entre sources (plan Vibe vs allocation API) ou une clé de période héritée d'une ancienne version ne déclenchent plus jamais la notification, et ne peuvent plus écraser la période connue. Un vrai changement de cycle (ex. 2026-12-01 -> 2027-01-01) notifie toujours une seule fois.",
+    h: {
+      fr: "v1.0.2 — Notif « quota réinitialisé » encore plus fiabilisée",
+      en: "v1.0.2 — \"quota reset\" notification made even more reliable",
+    },
+    p: {
+      fr: "La notification de reset ne se déclenche désormais que quand la période de facturation avance réellement : une lecture de resetAt invalide (nombre 0/epoch — Date.parse(0) vaut l'an 2000 et passait le filtre de la v1.0.1, chaîne illisible, date antérieure à 2020), une oscillation entre sources (plan Vibe vs allocation API) ou une clé de période héritée d'une ancienne version ne déclenchent plus jamais la notification, et ne peuvent plus écraser la période connue. Un vrai changement de cycle (ex. 2026-12-01 -> 2027-01-01) notifie toujours une seule fois.",
+      en: "The reset notification now only fires when the billing period actually advances: an invalid resetAt reading (0/epoch number — Date.parse(0) is the year 2000 and passed the v1.0.1 filter, unreadable string, date before 2020), an oscillation between sources (Vibe plan vs API allowance), or a period key inherited from an older version can no longer trigger the notification or overwrite the known period. A real cycle change (e.g. 2026-12-01 -> 2027-01-01) still notifies exactly once.",
+    },
   },
   {
-    h: "v1.0.1 — Correctifs (Firefox Android, notifications, description)",
-    p: "Pop-up sur Firefox for Android : affichage plein écran réparé (texte 16 px pleine largeur, liens « console / abonnement » visibles en bas de fenêtre — la classe android est désormais aussi détectée via getPlatformInfo, et un min-height JS qui dépassait le viewport de la fenêtre a été supprimé). Notification « quota réinitialisé » intempestive corrigée : une lecture de période invalide (nulle/epoch) n'est plus prise pour un nouveau cycle. Description corrigée : Netstral suit la consommation de ton compte Mistral (badge + pop-up) et ouvre chat.mistral.ai en un clic — il n'y a pas de chat intégré à l'extension.",
+    h: {
+      fr: "v1.0.1 — Correctifs (Firefox Android, notifications, description)",
+      en: "v1.0.1 — Fixes (Firefox Android, notifications, description)",
+    },
+    p: {
+      fr: "Pop-up sur Firefox for Android : affichage plein écran réparé (texte 16 px pleine largeur, liens « console / abonnement » visibles en bas de fenêtre — la classe android est désormais aussi détectée via getPlatformInfo, et un min-height JS qui dépassait le viewport de la fenêtre a été supprimé). Notification « quota réinitialisé » intempestive corrigée : une lecture de période invalide (nulle/epoch) n'est plus prise pour un nouveau cycle. Description corrigée : Netstral suit la consommation de ton compte Mistral (badge + pop-up) et ouvre chat.mistral.ai en un clic — il n'y a pas de chat intégré à l'extension.",
+      en: "Popup on Firefox for Android: full-screen display fixed (16 px full-width text, \"console / subscription\" links visible at the bottom — the android class is now also detected via getPlatformInfo, and a min-height JS that overflowed the window viewport was removed). Spurious \"quota reset\" notification fixed: an invalid period reading (null/epoch) is no longer mistaken for a new cycle. Description fixed: Netstral tracks your Mistral account usage (badge + popup) and opens chat.mistral.ai in one click — there is no chat built into the extension.",
+    },
   },
   {
-    h: "v1.0.0 — Release initiale",
-    p: "Première version publique : Netstral lit la consommation de ton compte Mistral (crédits PAYG, budget du plan) via la session console, l'affiche sur l'icône et dans la pop-up, avec projection de fin de période et alertes à seuil. Sans session Mistral connectée, aucune donnée n'est affichée (le chat se fait sur chat.mistral.ai, hors extension).",
+    h: {
+      fr: "v1.0.0 — Release initiale",
+      en: "v1.0.0 — Initial release",
+    },
+    p: {
+      fr: "Première version publique : Netstral lit la consommation de ton compte Mistral (crédits PAYG, budget du plan) via la session console, l'affiche sur l'icône et dans la pop-up, avec projection de fin de période et alertes à seuil. Sans session Mistral connectée, aucune donnée n'est affichée (le chat se fait sur chat.mistral.ai, hors extension).",
+      en: "First public release: Netstral reads your Mistral account usage (PAYG credits, plan budget) via the console session, shows it on the icon and in the popup, with end-of-period projection and threshold alerts. Without a signed-in Mistral session, no data is shown (chat happens on chat.mistral.ai, outside the extension).",
+    },
   },
 ];
+if (typeof window !== "undefined") window.NetstralChangelog = NetstralChangelogData;
+if (typeof globalThis !== "undefined") globalThis.NetstralChangelog = NetstralChangelogData;
+if (typeof module !== "undefined" && module.exports) module.exports = NetstralChangelogData;

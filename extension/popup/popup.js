@@ -259,6 +259,7 @@ async function load() {
     NetstralI18n.applyI18n(document, t);
     buildHelp(); // contenus dynamiques : dépendent de la langue résolue
     buildAbout();
+    buildChangelog();
     NetstralI18n.applyTheme(state.settings?.theme ?? "system");
     document.documentElement.lang = state.lang ?? "fr";
     render(state);
@@ -308,16 +309,17 @@ document.querySelectorAll(".btn-back").forEach((b) =>
   b.addEventListener("click", () => showView("main"))
 );
 
-// ---------- Changelog (données embarquées, FR uniquement) ----------
+// ---------- Changelog (données embarquées, FR/EN selon la langue résolue) ----------
 
 function buildChangelog() {
   const el = $("changelogContent");
+  const lang = currentLang === "en" ? "en" : "fr";
   const frag = document.createDocumentFragment();
   for (const entry of window.NetstralChangelog ?? []) {
     const h = document.createElement("h3");
-    h.textContent = entry.h;
+    h.textContent = entry.h?.[lang] ?? entry.h?.fr ?? entry.h;
     const p = document.createElement("p");
-    p.textContent = entry.p; // texte brut embarqué (évite le warning AMO innerHTML)
+    p.textContent = entry.p?.[lang] ?? entry.p?.fr ?? entry.p; // texte brut embarqué (évite le warning AMO innerHTML)
     frag.append(h, p);
   }
   el.replaceChildren(frag);
