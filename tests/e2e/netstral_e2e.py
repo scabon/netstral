@@ -53,6 +53,10 @@ from marionette_driver.marionette import Marionette
 
 ROOT = Path(__file__).resolve().parents[2]
 EXT_DIR = ROOT / "extension"
+# Version du manifest source et nombre d'entrées du changelog : le check C2
+# s'y réfère au lieu de coder en dur (un bump de version ne doit pas le casser).
+SRC_VERSION = json.loads((EXT_DIR / "manifest.json").read_text(encoding="utf-8"))["version"]
+CHANGELOG_ENTRIES = (EXT_DIR / "changelog.js").read_text(encoding="utf-8").count("\n  {\n    h:")
 ADDON_ID = "netstral@cabon14.com"
 FF_BINARY = Path(os.environ["ProgramFiles"]) / "Firefox Developer Edition" / "firefox.exe"
 PORT = 2828
@@ -341,6 +345,8 @@ def main() -> int:
               r.alerts = document.getElementById('alertsEnabled').checked;
               r.alertPct = String(document.getElementById('alertPct').value);
               r.notifyReset = document.getElementById('notifyOnReset').checked;
+              r.iconProgress = document.getElementById('iconProgressSelect').value;
+              r.iconProgressOptions = Array.from(document.querySelectorAll('#iconProgressSelect option')).map((o) => o.value).join(',');
               // navigation : menu ⋮ -> Réglages -> vue settings, retour <- vue main
               r.mainVisible = !document.getElementById('view-main').classList.contains('hidden');
               r.settingsHidden = document.getElementById('view-settings').classList.contains('hidden');
@@ -430,8 +436,8 @@ def main() -> int:
             and disp.get("changelogDisplay") == "flex"
             and disp.get("mainDisplayChangelog") == "none"
             and disp.get("settingsDisplayChangelog") == "none"
-            and disp.get("changelogEntries") == 4
-            and "v1.0.3" in disp.get("changelogTop", "")
+            and disp.get("changelogEntries") == CHANGELOG_ENTRIES
+            and f"v{SRC_VERSION}" in disp.get("changelogTop", "")
             and disp.get("backFromChangelog") is True
             and disp.get("changelogDisplayBack") == "none"
             and disp.get("menuIcons") == 4
@@ -463,7 +469,9 @@ def main() -> int:
             and "🇫🇷" in disp.get("flagLang", "")
             and disp.get("alerts") is True
             and disp.get("alertPct") == "90"
-            and disp.get("notifyReset") is True,
+            and disp.get("notifyReset") is True
+            and disp.get("iconProgress") == "projection"
+            and disp.get("iconProgressOptions") == "none,month,projection",
             json.dumps(disp, ensure_ascii=False)[:1500],
         )
 

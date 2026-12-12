@@ -6,6 +6,16 @@
 const NetstralChangelogData = [
   {
     h: {
+      fr: "v1.0.4 — Barre de progression sur l'icône",
+      en: "v1.0.4 — Progress bar on the icon",
+    },
+    p: {
+      fr: "En plus du chiffre du badge, l'icône de l'extension affiche désormais une barre de progression dessinée en bas de l'icône : au choix aucune, l'avancement du mois en cours, ou la projection de consommation du quota à la fin du mois (barre pleine et rouge si la projection dépasse 100 %). Nouveau réglage « Barre sur l'icône » dans les réglages ; l'infobulle de l'icône indique aussi la valeur de la barre. Le badge affiche désormais le chiffre seul, sans le '%' (tronqué dans le badge étroit).",
+      en: "In addition to the badge number, the extension icon now shows a progress bar drawn along the bottom of the icon: none, current month progress, or projected quota consumption at end of month (full red bar when the projection exceeds 100 %). New \"Bar on the icon\" setting in the settings; the icon tooltip also shows the bar value. The badge now shows the bare number, without the '%' (truncated in the narrow badge).",
+    },
+  },
+  {
+    h: {
       fr: "v1.0.3 — Lien Source vers le dépôt GitHub",
       en: "v1.0.3 — Source link to the GitHub repo",
     },

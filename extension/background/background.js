@@ -344,6 +344,10 @@ const DEFAULT_SETTINGS = {
   alertsEnabled: true,
   alertPct: 90,
   notifyOnReset: true,
+  // Barre de progression DESSINÉE SUR l'icône de l'extension (en plus du
+  // chiffre du badge) : "none" | "month" | "projection" (conso projetée à
+  // la fin du mois, cappée à 100 % à l'affichage, rouge au-delà).
+  iconProgress: "projection",
 };
 
 async function getSettings() {
@@ -398,27 +402,173 @@ async function computeBadgeState() {
   };
 }
 
+// ---------- Barre de progression dessinée SUR l'icône ----------
+// Côté extension, pas d'ITaskbarList3 (réservé aux apps Windows) : on
+// REDESSINE l'icône de la toolbar via chrome.action.setIcon({ imageData }),
+// en peignant une barre en bas de l'icône — même esprit que la barre sous
+// l'icône taskbar de Systral. Le chiffre du badge (setBadgeText) est rendu
+// par le navigateur PAR-DESSUS l'icône : les deux indicateurs coexistent.
+// "month" = avancement du mois en cours ; "projection" = % de quota projeté
+// à la fin du mois (pct / fraction du mois écoulée — peut dépasser 100 %,
+// barre alors pleine et rouge).
+
+function daysInMonth(year, monthIndex0) {
+  return new Date(year, monthIndex0 + 1, 0).getDate();
+}
+
+// Fraction du mois en cours écoulée, 0..1 (le jour J compte J/daysInMonth).
+function monthElapsedFraction(now = new Date()) {
+  const y = now.getFullYear();
+  const m = now.getMonth();
+  const dim = daysInMonth(y, m);
+  return Math.min(1, now.getDate() / dim);
+}
+
+// % de quota consommé projeté à la fin du mois (peut dépasser 100).
+function monthProjectionPct(pct, now = new Date()) {
+  if (pct == null || !Number.isFinite(Number(pct))) return null;
+  const f = monthElapsedFraction(now);
+  if (f <= 0) return null;
+  return Number(pct) / f;
+}
+
+// Traduit le réglage iconProgress en barre à dessiner :
+// { value: 0..1, color, rawPct } ou { value: -1 } pour ne rien dessiner
+// (réglage "none", ou projection inconnue).
+function iconProgressFor(setting, pct, settings, now = new Date()) {
+  if (setting === "month") {
+    const f = monthElapsedFraction(now);
+    return { value: f, color: "#1a7f37", rawPct: round2(f * 100) }; // vert fixe, comme le mode "normal" de la taskbar
+  }
+  if (setting === "projection") {
+    const proj = monthProjectionPct(pct, now);
+    if (proj == null) return { value: -1 };
+    return {
+      value: Math.min(1, Math.max(0, proj / 100)),
+      color: proj > 100 ? "#b3261e" : badgeColor(Math.min(100, Math.round(proj)), settings),
+      rawPct: round2(proj),
+    };
+  }
+  return { value: -1 }; // "none" ou valeur inconnue
+}
+
+const DEFAULT_ICON_PATHS = {
+  16: "icons/icon-16.png",
+  32: "icons/icon-32.png",
+  48: "icons/icon-48.png",
+  128: "icons/icon-128.png",
+};
+const ICON_SIZES = [16, 32, 48, 128];
+
+let iconBitmapPromise = null;
+
+// Canvas 2D dans un service worker MV3 (Chrome/Edge : pas de DOM, mais
+// OffscreenCanvas) comme dans une event page Firefox (document dispo).
+function makeIconCanvas(size) {
+  if (typeof OffscreenCanvas !== "undefined") return new OffscreenCanvas(size, size);
+  if (typeof document !== "undefined") {
+    const c = document.createElement("canvas");
+    c.width = size;
+    c.height = size;
+    return c;
+  }
+  return null;
+}
+
+// Charge l'icône 128 px de l'extension en bitmap dessinable (mis en cache ;
+// en cas d'échec, on remet le cache à null pour retenter au prochain rendu).
+function loadIconBitmap() {
+  if (!iconBitmapPromise) {
+    iconBitmapPromise = (async () => {
+      const url = chrome.runtime.getURL("icons/icon-128.png");
+      const res = await fetch(url);
+      const blob = await res.blob();
+      if (typeof createImageBitmap === "function") return await createImageBitmap(blob);
+      // Repli (vieux Firefox) : Image + onload.
+      return await new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error("icon load failed"));
+        img.src = url;
+      });
+    })().catch((err) => {
+      iconBitmapPromise = null;
+      throw err;
+    });
+  }
+  return iconBitmapPromise;
+}
+
+// Redessine l'icône avec la barre de progression en bas, ou restaure
+// l'icône par défaut (setIcon path) quand il n'y a rien à dessiner.
+async function renderIconBar(state, settings, prog) {
+  if (state.pct == null || prog.value < 0) {
+    await chrome.action.setIcon({ path: DEFAULT_ICON_PATHS });
+    return { drawn: false };
+  }
+  const bitmap = await loadIconBitmap();
+  const imageData = {};
+  for (const size of ICON_SIZES) {
+    const canvas = makeIconCanvas(size);
+    if (!canvas) throw new Error("canvas indisponible");
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, size, size);
+    ctx.drawImage(bitmap, 0, 0, size, size);
+    // Barre en bas de l'icône : piste sombre pleine largeur (comme la
+    // rainure de la barre taskbar Windows), remplissage coloré selon value.
+    const barH = Math.max(2, Math.round(size / 8));
+    const y = size - barH;
+    ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+    ctx.fillRect(0, y, size, barH);
+    ctx.fillStyle = prog.color;
+    ctx.fillRect(0, y, Math.max(1, Math.round(size * prog.value)), barH);
+    imageData[size] = ctx.getImageData(0, 0, size, size);
+  }
+  await chrome.action.setIcon({ imageData });
+  return { drawn: true, value: prog.value, color: prog.color, rawPct: prog.rawPct };
+}
+
 // Met à jour le badge de l'icône à partir de computeBadgeState().
 async function updateBadge() {
   const settings = await getSettings();
   const state = await computeBadgeState();
   await maybeNotifyReset(state, settings);
+  const prog = iconProgressFor(settings.iconProgress ?? "projection", state.pct, settings);
   if (state.pct != null) {
     const t = tFor(settings);
     const amount =
       state.mode === "account" && state.total != null
         ? ` (${state.spent} ${state.currency} / ${state.total} ${state.currency})`
         : "";
+    const suffix =
+      prog.value >= 0 && prog.rawPct != null
+        ? settings.iconProgress === "month"
+          ? t("badge_month_suffix", { p: prog.rawPct })
+          : t("badge_projection_suffix", { p: prog.rawPct })
+        : "";
     await chrome.action.setTitle({
-      title: `Netstral — ${t(state.labelKey)} : ${state.pct}%${amount}`,
+      title: `Netstral — ${t(state.labelKey)} : ${state.pct}%${amount}${suffix}`,
     });
     await chrome.action.setBadgeBackgroundColor({ color: state.color });
-    await chrome.action.setBadgeText({ text: `${state.pct}%` });
+    // Sans le '%' : le badge est étroit, le caractère est tronqué de toute
+    // façon et le % est évident pour l'utilisateur.
+    await chrome.action.setBadgeText({ text: `${state.pct}` });
+    // L'icône redessinée ne doit jamais casser la chaîne du badge.
+    try {
+      await renderIconBar(state, settings, prog);
+    } catch (err) {
+      console.error("renderIconBar failed:", err);
+    }
     await maybeNotify(state, settings);
     return;
   }
   await chrome.action.setTitle({ title: "Netstral" });
   await chrome.action.setBadgeText({ text: "" });
+  try {
+    await renderIconBar(state, settings, prog);
+  } catch (err) {
+    console.error("renderIconBar failed:", err);
+  }
 }
 
 // Notification navigateur quand la conso franchit settings.alertPct
@@ -582,6 +732,7 @@ async function getPopupState() {
       alertsEnabled: settings.alertsEnabled !== false,
       alertPct: settings.alertPct ?? 90,
       notifyOnReset: settings.notifyOnReset !== false,
+      iconProgress: settings.iconProgress ?? "projection",
     },
     account: {
       consoleCredits: st.consoleCredits ?? null,

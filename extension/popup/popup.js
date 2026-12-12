@@ -47,6 +47,7 @@ const proj100El = $("proj-100");
 
 const themeSelect = $("themeSelect");
 const langSelect = $("langSelect");
+const iconProgressSelect = $("iconProgressSelect");
 const alertsEnabledEl = $("alertsEnabled");
 const alertPctInput = $("alertPct");
 const notifyOnResetEl = $("notifyOnReset");
@@ -245,6 +246,7 @@ function render(state) {
   const s = state.settings ?? {};
   themeSelect.value = s.theme ?? "system";
   langSelect.value = s.lang ?? "system";
+  iconProgressSelect.value = s.iconProgress ?? "projection";
   alertsEnabledEl.checked = s.alertsEnabled !== false;
   alertPctInput.value = s.alertPct ?? 90;
   notifyOnResetEl.checked = s.notifyOnReset !== false;
@@ -284,6 +286,12 @@ langSelect.addEventListener("change", async () => {
   await saveSettings({ lang: langSelect.value });
   await load(); // re-lit la langue résolue et réapplique les textes
 });
+
+// La pop-up écrit les réglages ; le storage.onChanged du service worker
+// déclenche updateBadge() -> l'icône (barre comprise) est re-rendue aussitôt.
+iconProgressSelect.addEventListener("change", () =>
+  saveSettings({ iconProgress: iconProgressSelect.value })
+);
 
 alertsEnabledEl.addEventListener("change", () =>
   saveSettings({ alertsEnabled: alertsEnabledEl.checked })

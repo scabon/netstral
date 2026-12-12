@@ -157,7 +157,7 @@ results.push(
     "vibe_budget prioritaire (21.23% de 255)",
     "ok",
     "ok",
-    "21%",
+    "21",
     "plan Vibe"
   )
 );
@@ -166,7 +166,7 @@ results.push(
     "PAYG console quand admin 401 (42.78/255)",
     "ok",
     "401",
-    "17%",
+    "17",
     "crédits PAYG"
   )
 );
@@ -175,7 +175,7 @@ results.push(
     "allocation API quand vibe_budget absent",
     "401",
     "ok-no-vibe",
-    "0%",
+    "0",
     "allocation API"
   )
 );
