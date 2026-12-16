@@ -85,7 +85,7 @@ const I18N_MESSAGES = {
     set_icon_progress_label: "Barre sur l'icône",
     set_icon_progress_none: "Aucune",
     set_icon_progress_month: "Avancement de la période",
-    set_icon_progress_projection: "Projection du quota (fin de mois)",
+    set_icon_progress_projection: "Projection du quota (fin de période)",
     notif_reset_title: "Netstral — quota réinitialisé",
     notif_reset_body: "Nouveau cycle de facturation : la consommation repart de 0.",
     // aide (contenu de la vue Aide)
@@ -201,7 +201,7 @@ const I18N_MESSAGES = {
     set_icon_progress_label: "Bar on the icon",
     set_icon_progress_none: "None",
     set_icon_progress_month: "Billing period progress",
-    set_icon_progress_projection: "Quota projection (end of month)",
+    set_icon_progress_projection: "Quota projection (end of period)",
     notif_reset_title: "Netstral — quota reset",
     notif_reset_body: "New billing cycle: usage is back to 0.",
     help_lead:

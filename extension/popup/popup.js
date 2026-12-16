@@ -262,7 +262,7 @@ function render(state) {
     // lui, aucune lecture possible ; « connectez-vous » serait trompeur.
     const btn = Object.assign(document.createElement("button"), {
       type: "button",
-      className: "btn-inline",
+      className: "mini",
       textContent: t("perm_grant_btn"),
     });
     btn.addEventListener("click", requestHostAccess);

@@ -6,12 +6,12 @@
 const NetstralChangelogData = [
   {
     h: {
-      fr: "v1.0.5 — Projection plus juste, interface plus lisible et accessible",
-      en: "v1.0.5 — More accurate projection, clearer and more accessible UI",
+      fr: "v1.0.5 — Interface rafraîchie, projection plus juste",
+      en: "v1.0.5 — Refreshed interface, more accurate projection",
     },
     p: {
-      fr: "La barre sur l'icône et la pop-up projettent désormais sur la même période (celle qui se termine à la réinitialisation du quota) et n'affichent plus de projection les deux premiers jours, trop peu fiable. Contrastes renforcés (pourcentage, textes secondaires, liens, bouton), focus clavier visible, menu utilisable au clavier (Échap, flèches) et boutons icônes nommés pour les lecteurs d'écran. Montants au format de la langue choisie. Sur Firefox, un bouton « Autoriser l'accès » apparaît si l'accès aux domaines Mistral n'est pas accordé. Le seuil de notification ne s'enregistre plus à chaque frappe, et la ligne Crédits PAYG est masquée quand il n'y a pas de crédits.",
-      en: "The icon bar and the popup now project over the same period (the one ending at the quota reset) and no longer show a projection during the first two days, when it is unreliable. Stronger contrast (percentage, secondary text, links, button), visible keyboard focus, keyboard-friendly menu (Escape, arrows) and named icon buttons for screen readers. Amounts follow the chosen language format. On Firefox, a Grant access button appears when access to the Mistral domains is not granted. The notification threshold is no longer saved on every keystroke, and the PAYG credits row is hidden when there are no credits.",
+      fr: "Nouvelle interface : textes plus grands, pourcentage mis en avant, icônes vectorielles, cartes et bandeaux plus aérés, pop-up plus large. La barre sur l'icône et la pop-up projettent désormais sur la même période (celle qui se termine à la réinitialisation du quota) et n'affichent plus de projection les deux premiers jours, trop peu fiable. Contrastes renforcés (pourcentage, textes secondaires, liens, bouton), focus clavier visible, menu utilisable au clavier (Échap, flèches) et boutons icônes nommés pour les lecteurs d'écran. Montants au format de la langue choisie. Sur Firefox, un bouton « Autoriser l'accès » apparaît si l'accès aux domaines Mistral n'est pas accordé. Le seuil de notification ne s'enregistre plus à chaque frappe, et la ligne Crédits PAYG est masquée quand il n'y a pas de crédits.",
+      en: "New interface: larger text, prominent percentage, vector icons, airier cards and banners, wider popup. The icon bar and the popup now project over the same period (the one ending at the quota reset) and no longer show a projection during the first two days, when it is unreliable. Stronger contrast (percentage, secondary text, links, button), visible keyboard focus, keyboard-friendly menu (Escape, arrows) and named icon buttons for screen readers. Amounts follow the chosen language format. On Firefox, a Grant access button appears when access to the Mistral domains is not granted. The notification threshold is no longer saved on every keystroke, and the PAYG credits row is hidden when there are no credits.",
     },
   },
   {
