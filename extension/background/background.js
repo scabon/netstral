@@ -48,6 +48,14 @@ chrome.runtime.onStartup?.addListener(() => {
   updateBadge().catch((err) => console.error("updateBadge failed:", err));
 });
 
+// Firefox MV3 : les host permissions sont opt-in (et révocables). Dès que
+// l'utilisateur les accorde (bouton de la pop-up), on relit la conso.
+chrome.permissions?.onAdded?.addListener(() => {
+  refreshBudgetAndBadge({ force: true }).catch((err) =>
+    console.error("budget refresh failed:", err)
+  );
+});
+
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === BUDGET_ALARM) {
     refreshBudgetAndBadge().catch((err) =>
@@ -144,7 +152,6 @@ async function fetchConsoleCredits() {
     rawNumeric: flattenNumeric(data),
     rawPreview: safePreview(data),
   };
-  await chrome.storage.local.set({ consoleCredits: record });
   return { ok: true, consoleCredits: record };
 }
 
@@ -205,7 +212,6 @@ async function fetchAccountBudget() {
   if (!record.vibe && !record.api) {
     return { ok: false, error: t("err_no_budget") };
   }
-  await chrome.storage.local.set({ accountBudget: record });
   return { ok: true, accountBudget: record };
 }
 
@@ -271,6 +277,7 @@ function classifyPlan(strings) {
 async function fetchSubscriptionPlan() {
   const t = tFor(await getSettings());
   let lastError = null;
+  let lastRecord = null; // dernier aperçu brut (debug) même si aucun plan reconnu
   for (const proc of SUBSCRIPTION_PROCS) {
     const res = await fetchJsonWithSession(subscriptionUrl(proc));
     if (!res.ok) {
@@ -294,39 +301,48 @@ async function fetchSubscriptionPlan() {
       rawStrings: strings,
       rawPreview: safePreview(data),
     };
-    await chrome.storage.local.set({ subscriptionPlan: record });
     if (found) return { ok: true, subscriptionPlan: record };
+    lastRecord = record;
     lastError = t("err_no_plan");
   }
-  return { ok: false, error: lastError ?? t("err_no_response") };
+  return {
+    ok: false,
+    error: lastError ?? t("err_no_response"),
+    subscriptionPlan: lastRecord,
+  };
 }
 
-async function refreshBudgetAndBadge() {
+// Le palier du compte change rarement : on ne re-sonde les procédures tRPC
+// (jusqu'à 4 requêtes non documentées) qu'une fois par jour, sauf refresh
+// manuel (force) ou plan encore inconnu.
+const PLAN_TTL_MS = 24 * 60 * 60 * 1000;
+
+async function refreshBudgetAndBadge({ force = false } = {}) {
+  const { subscriptionPlan: cachedPlan } = await chrome.storage.local.get(
+    "subscriptionPlan"
+  );
+  const planFresh =
+    !force &&
+    cachedPlan?.plan &&
+    Date.now() - (cachedPlan.fetchedAt ?? 0) < PLAN_TTL_MS;
   const [creditsRes, adminRes, planRes] = await Promise.allSettled([
     fetchConsoleCredits(),
     fetchAccountBudget(),
-    fetchSubscriptionPlan(),
+    planFresh ? Promise.resolve(null) : fetchSubscriptionPlan(),
   ]);
-  if (creditsRes.status === "fulfilled") {
-    const r = creditsRes.value;
-    await chrome.storage.local.set(
-      r.ok
-        ? { consoleCreditsError: null }
-        : { consoleCreditsError: r.error }
-    );
-  }
-  if (adminRes.status === "fulfilled") {
-    const r = adminRes.value;
-    await chrome.storage.local.set(
-      r.ok ? { accountBudgetError: null } : { accountBudgetError: r.error }
-    );
-  }
-  if (planRes.status === "fulfilled") {
-    const r = planRes.value;
-    await chrome.storage.local.set(
-      r.ok ? { subscriptionPlanError: null } : { subscriptionPlanError: r.error }
-    );
-  }
+  // Un seul storage.set : chaque écriture réveille les listeners onChanged
+  // (pop-up comprise), autant n'en déclencher qu'un par rafraîchissement.
+  const patch = {};
+  const apply = (res, key, errKey) => {
+    if (res.status !== "fulfilled" || res.value == null) return;
+    const r = res.value;
+    if (r[key]) patch[key] = r[key];
+    patch[errKey] = r.ok ? null : r.error;
+  };
+  apply(creditsRes, "consoleCredits", "consoleCreditsError");
+  apply(adminRes, "accountBudget", "accountBudgetError");
+  apply(planRes, "subscriptionPlan", "subscriptionPlanError");
+  if (Object.keys(patch).length) await chrome.storage.local.set(patch);
   await updateBadge();
 }
 
@@ -353,6 +369,12 @@ const DEFAULT_SETTINGS = {
 async function getSettings() {
   const { settings } = await chrome.storage.local.get("settings");
   return { ...DEFAULT_SETTINGS, ...(settings ?? {}) };
+}
+
+// Niveau (ok/warn/danger) : la pop-up colore le TEXTE via des variables CSS
+// contrastées par thème ; la couleur hexa ne sert qu'aux barres et au badge.
+function badgeLevel(pct, settings) {
+  return pct >= settings.dangerPct ? "danger" : pct >= settings.warnPct ? "warn" : "ok";
 }
 
 function badgeColor(pct, settings) {
@@ -390,10 +412,10 @@ async function computeBadgeState() {
   return {
     mode: "account",
     source: record.source ?? null,
-    label: record.label,
     labelKey: record.labelKey,
     pct,
     color: badgeColor(pct, settings),
+    level: badgeLevel(pct, settings),
     spent,
     total: record.total != null ? round2(record.total) : null,
     currency: record.currency ?? "EUR",
@@ -412,36 +434,55 @@ async function computeBadgeState() {
 // à la fin du mois (pct / fraction du mois écoulée — peut dépasser 100 %,
 // barre alors pleine et rouge).
 
-function daysInMonth(year, monthIndex0) {
-  return new Date(year, monthIndex0 + 1, 0).getDate();
+const DAY_MS = 86400000;
+// En dessous de ce nombre de jours écoulés dans la période, la projection
+// extrapole 1-2 jours de conso et part dans tous les sens (5 % le 1er jour
+// -> ~150 %) : on ne l'affiche pas (barre d'icône comme pop-up).
+const MIN_PROJECTION_DAYS = 3;
+
+// Période de facturation en cours : se termine à resetAt (un mois après son
+// début) ; sans resetAt crédible et futur, mois calendaire UTC.
+// ⚠ Copie conforme dans popup/popup.js (tests/period-sync-smoke.mjs vérifie
+// que les deux restent identiques) : badge et pop-up DOIVENT projeter pareil.
+function periodProgress(resetAt, now = Date.now()) {
+  const nowTs = typeof now === "number" ? now : now.getTime();
+  const resetTs = typeof resetAt === "string" ? Date.parse(resetAt) : NaN;
+  let start, end;
+  if (Number.isFinite(resetTs) && resetTs > nowTs) {
+    const prev = new Date(resetTs);
+    prev.setUTCMonth(prev.getUTCMonth() - 1);
+    start = prev.getTime();
+    end = resetTs;
+  } else {
+    const d = new Date(nowTs);
+    start = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
+    end = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
+  }
+  const periodDays = Math.round((end - start) / DAY_MS);
+  const daysLeft = Math.min(periodDays, Math.max(0, Math.ceil((end - nowTs) / DAY_MS)));
+  const daysElapsed = Math.max(1, periodDays - daysLeft);
+  return { periodDays, daysLeft, daysElapsed, fraction: Math.min(1, daysElapsed / periodDays) };
 }
 
-// Fraction du mois en cours écoulée, 0..1 (le jour J compte J/daysInMonth).
-function monthElapsedFraction(now = new Date()) {
-  const y = now.getFullYear();
-  const m = now.getMonth();
-  const dim = daysInMonth(y, m);
-  return Math.min(1, now.getDate() / dim);
-}
-
-// % de quota consommé projeté à la fin du mois (peut dépasser 100).
-function monthProjectionPct(pct, now = new Date()) {
+// % de quota projeté à la fin de la période (peut dépasser 100), ou null
+// (pas de %, ou trop tôt dans la période pour extrapoler).
+function projectionPct(pct, resetAt, now = Date.now()) {
   if (pct == null || !Number.isFinite(Number(pct))) return null;
-  const f = monthElapsedFraction(now);
-  if (f <= 0) return null;
-  return Number(pct) / f;
+  const p = periodProgress(resetAt, now);
+  if (p.daysElapsed < MIN_PROJECTION_DAYS) return null;
+  return Number(pct) / p.fraction;
 }
 
 // Traduit le réglage iconProgress en barre à dessiner :
 // { value: 0..1, color, rawPct } ou { value: -1 } pour ne rien dessiner
-// (réglage "none", ou projection inconnue).
-function iconProgressFor(setting, pct, settings, now = new Date()) {
+// (réglage "none", ou projection inconnue / trop précoce).
+function iconProgressFor(setting, pct, settings, resetAt = null, now = Date.now()) {
   if (setting === "month") {
-    const f = monthElapsedFraction(now);
+    const f = periodProgress(resetAt, now).fraction;
     return { value: f, color: "#1a7f37", rawPct: round2(f * 100) }; // vert fixe, comme le mode "normal" de la taskbar
   }
   if (setting === "projection") {
-    const proj = monthProjectionPct(pct, now);
+    const proj = projectionPct(pct, resetAt, now);
     if (proj == null) return { value: -1 };
     return {
       value: Math.min(1, Math.max(0, proj / 100)),
@@ -533,7 +574,12 @@ async function updateBadge() {
   const settings = await getSettings();
   const state = await computeBadgeState();
   await maybeNotifyReset(state, settings);
-  const prog = iconProgressFor(settings.iconProgress ?? "projection", state.pct, settings);
+  const prog = iconProgressFor(
+    settings.iconProgress ?? "projection",
+    state.pct,
+    settings,
+    state.resetAt
+  );
   if (state.pct != null) {
     const t = tFor(settings);
     const amount =
@@ -677,7 +723,6 @@ function pickBudgetRecord(consoleCredits, accountBudget) {
       return {
         ...accountBudget.vibe,
         total: accountBudget.vibe.initial_budget,
-        label: "plan Vibe",
         labelKey: "badge_plan_vibe",
         fetchedAt: accountBudget.fetchedAt,
         source: accountBudget.source,
@@ -687,7 +732,6 @@ function pickBudgetRecord(consoleCredits, accountBudget) {
       return {
         ...accountBudget.api,
         total: accountBudget.api.initial_budget,
-        label: "allocation API",
         labelKey: "badge_allocation",
         fetchedAt: accountBudget.fetchedAt,
         source: accountBudget.source,
@@ -699,12 +743,26 @@ function pickBudgetRecord(consoleCredits, accountBudget) {
     consoleCredits.usage_percentage != null &&
     (consoleCredits.total ?? 0) > 0
   ) {
-    return { ...consoleCredits, label: "crédits PAYG", labelKey: "badge_payg" };
+    return { ...consoleCredits, labelKey: "badge_payg" };
   }
   return null;
 }
 
 // ---------- Pop-up ----------
+
+const HOST_ORIGINS = ["https://admin.mistral.ai/*", "https://console.mistral.ai/*"];
+
+// Firefox MV3 : host permissions opt-in et révocables. Sans elles, les
+// fetch partent sans cookie et la pop-up dirait « connectez-vous » à tort.
+// Navigateur sans API permissions (ou erreur) : on suppose l'accès accordé.
+async function hasHostAccess() {
+  try {
+    if (!chrome.permissions?.contains) return true;
+    return await chrome.permissions.contains({ origins: HOST_ORIGINS });
+  } catch {
+    return true;
+  }
+}
 
 // Snapshot complet pour la pop-up : état du badge (même calcul que
 // l'icône), infos compte, plan, erreurs de session.
@@ -721,6 +779,7 @@ async function getPopupState() {
   const badge = await computeBadgeState();
   return {
     ok: true,
+    hostAccess: await hasHostAccess(),
     version: chrome.runtime.getManifest().version,
     lang: resolveLangFor(settings),
     badge,
@@ -754,7 +813,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
 
   if (msg.type === "refreshBudget") {
-    refreshBudgetAndBadge()
+    refreshBudgetAndBadge({ force: msg.force === true })
       .then(() =>
         chrome.storage.local.get([
           "consoleCredits",

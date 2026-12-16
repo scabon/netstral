@@ -34,7 +34,8 @@ const stored = {
       usage_percentage: 40,
       initial_budget: 255,
       currency: "EUR",
-      reset_at: "2026-12-01T00:00:00Z",
+      // relatif : 15 jours restants -> projection toujours calculable
+      reset_at: new Date(Date.now() + 15 * 86400000).toISOString(),
     },
   },
 };
@@ -126,51 +127,75 @@ const run = (src) => vm.runInContext(src, context);
 const approx = (a, b, eps = 1e-9) => Math.abs(a - b) <= eps;
 
 // ---------- 1. Helpers purs ----------
+// Projection sur la PÉRIODE DE FACTURATION (fin = resetAt), même calcul que
+// la pop-up (periodProgress) — plus le mois calendaire local (v1.0.5).
 
 const settings = stored.settings;
-const jan16 = new Date(2026, 0, 16); // 16 janvier : 16/31 du mois
+const S = JSON.stringify(settings);
+const RESET_FEB1 = '"2026-02-01T00:00:00Z"';
+const JAN16 = "Date.UTC(2026, 0, 16, 12)"; // 15,5 j restants -> 16 -> 15 j écoulés
 
+const pp = run(`periodProgress(${RESET_FEB1}, ${JAN16})`);
 check(
-  "monthElapsedFraction(16 jan) = 16/31",
-  approx(run(`monthElapsedFraction(new Date(2026, 0, 16))`), 16 / 31)
+  "periodProgress(reset 1er fév, 16 jan midi) = 15 j écoulés sur 31",
+  pp.periodDays === 31 && pp.daysElapsed === 15 && pp.daysLeft === 16 && approx(pp.fraction, 15 / 31),
+  JSON.stringify(pp)
+);
+const pp14 = run(`periodProgress("2026-02-14T00:00:00Z", Date.UTC(2026, 0, 20, 12))`);
+check(
+  "reset le 14 : période 14 jan -> 14 fév, 6 j écoulés le 20 (et non 20/31 du mois calendaire)",
+  pp14.periodDays === 31 && pp14.daysElapsed === 6,
+  JSON.stringify(pp14)
+);
+const ppNone = run(`periodProgress(null, ${JAN16})`);
+const ppPast = run(`periodProgress("2025-12-01T00:00:00Z", ${JAN16})`);
+check(
+  "sans resetAt, ou resetAt passé -> mois calendaire UTC",
+  ppNone.daysElapsed === 15 && ppNone.periodDays === 31 && ppPast.daysElapsed === 15,
+  JSON.stringify([ppNone, ppPast])
 );
 check(
-  "monthProjectionPct(40 %, 16 jan) = 77.5",
-  approx(run(`monthProjectionPct(40, new Date(2026, 0, 16))`), 77.5)
+  "projectionPct(40 %, 15/31) = 82.67",
+  approx(run(`projectionPct(40, ${RESET_FEB1}, ${JAN16})`), (40 * 31) / 15)
 );
+check("projectionPct(null) = null", run(`projectionPct(null, ${RESET_FEB1}, ${JAN16})`) === null);
 check(
-  "monthProjectionPct(null) = null",
-  run(`monthProjectionPct(null, new Date(2026, 0, 16))`) === null
+  "projectionPct trop tôt (1 j écoulé) = null",
+  run(`projectionPct(5, ${RESET_FEB1}, Date.UTC(2026, 0, 2, 12))`) === null
 );
 
-const monthBar = run(`iconProgressFor("month", 40, ${JSON.stringify(settings)}, new Date(2026, 0, 16))`);
+const monthBar = run(`iconProgressFor("month", 40, ${S}, ${RESET_FEB1}, ${JAN16})`);
 check(
-  'iconProgressFor("month") -> value 16/31, vert fixe, rawPct 51.61',
-  approx(monthBar.value, 16 / 31) && monthBar.color === "#1a7f37" && approx(monthBar.rawPct, 51.61, 0.01),
+  'iconProgressFor("month") -> value 15/31, vert fixe, rawPct 48.39',
+  approx(monthBar.value, 15 / 31) && monthBar.color === "#1a7f37" && approx(monthBar.rawPct, 48.39, 0.01),
   JSON.stringify(monthBar)
 );
 
-const projBar = run(`iconProgressFor("projection", 40, ${JSON.stringify(settings)}, new Date(2026, 0, 16))`);
+const projBar = run(`iconProgressFor("projection", 40, ${S}, ${RESET_FEB1}, ${JAN16})`);
 check(
-  'iconProgressFor("projection", 40) -> 77.5 % donc orange (seuil warn 70)',
-  approx(projBar.value, 0.775) && projBar.color === "#f9a825" && approx(projBar.rawPct, 77.5),
+  'iconProgressFor("projection", 40) -> 82.67 % donc orange (seuil warn 70)',
+  approx(projBar.value, (40 * 31) / 15 / 100) && projBar.color === "#f9a825" && approx(projBar.rawPct, 82.67),
   JSON.stringify(projBar)
 );
 
-const overBar = run(`iconProgressFor("projection", 60, ${JSON.stringify(settings)}, new Date(2026, 0, 16))`);
+const overBar = run(`iconProgressFor("projection", 60, ${S}, ${RESET_FEB1}, ${JAN16})`);
 check(
-  "projection > 100 % (60 % au 16/31 -> 116.25) -> value cappée à 1, rouge",
-  overBar.value === 1 && overBar.color === "#b3261e" && approx(overBar.rawPct, 116.25),
+  "projection > 100 % (60 % à 15/31 -> 124) -> value cappée à 1, rouge",
+  overBar.value === 1 && overBar.color === "#b3261e" && approx(overBar.rawPct, 124),
   JSON.stringify(overBar)
 );
 
 check(
   'iconProgressFor("none") -> value -1 (rien à dessiner)',
-  run(`iconProgressFor("none", 40, ${JSON.stringify(settings)}, new Date(2026, 0, 16))`).value === -1
+  run(`iconProgressFor("none", 40, ${S}, ${RESET_FEB1}, ${JAN16})`).value === -1
 );
 check(
   "projection sans pct -> value -1",
-  run(`iconProgressFor("projection", null, ${JSON.stringify(settings)}, new Date(2026, 0, 16))`).value === -1
+  run(`iconProgressFor("projection", null, ${S}, ${RESET_FEB1}, ${JAN16})`).value === -1
+);
+check(
+  "projection trop précoce -> value -1 (pas de barre rouge le 1er jour)",
+  run(`iconProgressFor("projection", 5, ${S}, ${RESET_FEB1}, Date.UTC(2026, 0, 2, 12))`).value === -1
 );
 
 // ---------- 2. updateBadge : setIcon(imageData) + badge texte ----------

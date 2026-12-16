@@ -32,6 +32,7 @@ const consoDetailEl = $("conso-detail");
 const consoSourceEl = $("conso-source");
 const planRowEl = $("plan-row");
 const accPlanEl = $("acc-plan");
+const walletRowEl = $("wallet-row");
 const accWalletEl = $("acc-wallet");
 const accResetEl = $("acc-reset");
 const accResetInEl = $("acc-reset-in");
@@ -61,8 +62,17 @@ const btnHelp = $("btn-help");
 const btnChangelog = $("btn-changelog");
 const btnAbout = $("btn-about");
 
-const fmtEUR = (n, cur = "EUR") =>
-  `${n.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur}`;
+// Montant dans la langue de l'app (« 12,50 € » en fr, « €12.50 » en en).
+const fmtEUR = (n, cur = "EUR") => {
+  try {
+    return new Intl.NumberFormat(currentLang === "en" ? "en-GB" : "fr-FR", {
+      style: "currency",
+      currency: cur,
+    }).format(n);
+  } catch {
+    return `${n.toFixed(2)} ${cur}`; // devise inconnue d'Intl
+  }
+};
 // Format compact yyyy-MM-dd, composantes UTC (les reset Mistral sont à 00:00:00Z).
 const fmtDate = (iso) => {
   const d = new Date(iso);
@@ -78,32 +88,44 @@ const ilYA = (ts) => {
 };
 
 const DAY_MS = 86400000;
+const MIN_PROJECTION_DAYS = 3;
 
-// Projection à partir du % actuel et de la date de réinitialisation :
-// rythme (%/jour), % estimé en fin de période (peut dépasser 100 %),
-// jours restants avant 100 % à ce rythme. Sans resetAt connu, on prend le
-// mois calendaire UTC comme période.
-function computeProjection(b) {
-  if (b?.pct == null) return null;
-  let resetTs = b.resetAt ? Date.parse(b.resetAt) : NaN;
-  let periodDays, daysLeft;
-  if (!Number.isNaN(resetTs)) {
+// Période de facturation en cours : se termine à resetAt (un mois après son
+// début) ; sans resetAt crédible et futur, mois calendaire UTC.
+// ⚠ Copie conforme de background/background.js (tests/period-sync-smoke.mjs
+// vérifie que les deux restent identiques) : badge et pop-up projettent pareil.
+function periodProgress(resetAt, now = Date.now()) {
+  const nowTs = typeof now === "number" ? now : now.getTime();
+  const resetTs = typeof resetAt === "string" ? Date.parse(resetAt) : NaN;
+  let start, end;
+  if (Number.isFinite(resetTs) && resetTs > nowTs) {
     const prev = new Date(resetTs);
     prev.setUTCMonth(prev.getUTCMonth() - 1);
-    periodDays = Math.round((resetTs - prev.getTime()) / DAY_MS);
-    daysLeft = Math.max(0, Math.ceil((resetTs - Date.now()) / DAY_MS));
+    start = prev.getTime();
+    end = resetTs;
   } else {
-    const now = new Date();
-    const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
-    const end = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1);
-    periodDays = Math.round((end - start) / DAY_MS);
-    daysLeft = Math.max(0, Math.ceil((end - now.getTime()) / DAY_MS));
+    const d = new Date(nowTs);
+    start = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
+    end = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
   }
+  const periodDays = Math.round((end - start) / DAY_MS);
+  const daysLeft = Math.min(periodDays, Math.max(0, Math.ceil((end - nowTs) / DAY_MS)));
   const daysElapsed = Math.max(1, periodDays - daysLeft);
+  return { periodDays, daysLeft, daysElapsed, fraction: Math.min(1, daysElapsed / periodDays) };
+}
+
+// Projection à partir du % actuel et de la période : rythme (%/jour), %
+// estimé en fin de période (peut dépasser 100 %), jours restants avant 100 %
+// à ce rythme. tooEarly : moins de MIN_PROJECTION_DAYS jours écoulés, on
+// n'extrapole pas (même règle que la barre de l'icône).
+function computeProjection(b) {
+  if (b?.pct == null) return null;
+  const { periodDays, daysLeft, daysElapsed } = periodProgress(b.resetAt);
+  const tooEarly = daysElapsed < MIN_PROJECTION_DAYS;
   const rate = b.pct / daysElapsed; // % par jour
   const endPct = rate * periodDays;
   const daysTo100 = b.pct > 0 ? (100 - b.pct) / rate : Infinity;
-  return { rate, endPct, daysTo100, daysLeft, periodDays };
+  return { rate, endPct, daysTo100, daysLeft, periodDays, daysElapsed, tooEarly };
 }
 
 function renderProjection(b) {
@@ -113,6 +135,13 @@ function renderProjection(b) {
     return;
   }
   projEl.classList.remove("hidden");
+  projEl.classList.toggle("early", p.tooEarly);
+  if (p.tooEarly) {
+    projRateEl.textContent = t("proj_too_early", { n: MIN_PROJECTION_DAYS });
+    proj100El.textContent = "";
+    proj100El.classList.remove("warn");
+    return;
+  }
 
   // Échelle : 100 % minimum, sinon assez pour contenir la projection.
   const scaleMax = Math.max(100, Math.ceil(p.endPct / 10) * 10);
@@ -130,7 +159,7 @@ function renderProjection(b) {
 
   projRateEl.textContent = t("proj_rate", {
     r: p.rate.toFixed(1),
-    e: p.periodDays - p.daysLeft,
+    e: p.daysElapsed,
     p: p.periodDays,
     d: p.daysLeft,
   });
@@ -153,7 +182,7 @@ function render(state) {
   if (b && b.pct != null) {
     consoLabelEl.textContent = `${t("conso_title")} — ${t(b.labelKey)}`;
     consoPctEl.textContent = `${b.pct} %`;
-    consoPctEl.style.color = b.color;
+    consoPctEl.dataset.level = b.level ?? "";
     barFillEl.style.width = `${b.pct}%`;
     barFillEl.style.background = b.color;
     consoDetailEl.textContent =
@@ -166,7 +195,7 @@ function render(state) {
   } else {
     consoLabelEl.textContent = t("conso_title");
     consoPctEl.textContent = "—";
-    consoPctEl.style.color = "";
+    consoPctEl.dataset.level = "";
     barFillEl.style.width = "0%";
     barFillEl.style.background = "var(--bar-bg)";
     consoDetailEl.textContent = t("conso_no_budget");
@@ -187,14 +216,16 @@ function render(state) {
     planRowEl.classList.add("hidden");
   }
 
+  // Crédits PAYG : ligne affichée seulement s'il y a des crédits (un abonné
+  // Vibe sans wallet n'a pas à voir « — » ou « aucun » en permanence).
   const credits = acc.consoleCredits;
-  if (credits && credits.total != null) {
-    accWalletEl.textContent =
-      credits.total > 0
-        ? t("wallet_restants", { n: fmtEUR(credits.total - (credits.spent ?? 0), credits.currency) })
-        : t("wallet_none");
+  if (credits && credits.total > 0) {
+    accWalletEl.textContent = t("wallet_restants", {
+      n: fmtEUR(credits.total - (credits.spent ?? 0), credits.currency),
+    });
+    walletRowEl.classList.remove("hidden");
   } else {
-    accWalletEl.textContent = "—";
+    walletRowEl.classList.add("hidden");
   }
 
   if (b?.resetAt) {
@@ -226,7 +257,18 @@ function render(state) {
     rel: "noreferrer",
     textContent: "console.mistral.ai",
   });
-  if (!hasAccountSource) {
+  if (state.hostAccess === false) {
+    // Firefox : accès aux domaines Mistral non accordé (ou révoqué) -> sans
+    // lui, aucune lecture possible ; « connectez-vous » serait trompeur.
+    const btn = Object.assign(document.createElement("button"), {
+      type: "button",
+      className: "btn-inline",
+      textContent: t("perm_grant_btn"),
+    });
+    btn.addEventListener("click", requestHostAccess);
+    accErrorEl.replaceChildren(t("perm_needed"), " ", btn);
+    accErrorEl.className = "hint";
+  } else if (!hasAccountSource) {
     accErrorEl.innerHTML = "";
     const key = err ? "session_error_connect" : "session_connect_hint";
     // Ne pas substituer {link} : il doit rester dans la chaîne pour le split.
@@ -250,6 +292,21 @@ function render(state) {
   alertsEnabledEl.checked = s.alertsEnabled !== false;
   alertPctInput.value = s.alertPct ?? 90;
   notifyOnResetEl.checked = s.notifyOnReset !== false;
+}
+
+// Demande l'accès aux domaines Mistral. permissions.request doit être le
+// PREMIER appel asynchrone du clic (geste utilisateur exigé par Firefox).
+const HOST_ORIGINS = ["https://admin.mistral.ai/*", "https://console.mistral.ai/*"];
+async function requestHostAccess() {
+  let granted = false;
+  try {
+    granted = await chrome.permissions.request({ origins: HOST_ORIGINS });
+  } catch (err) {
+    console.error("permissions.request failed:", err);
+  }
+  // le background relit la conso via permissions.onAdded ; on recharge
+  // tout de suite pour retirer le bandeau
+  if (granted) await load();
 }
 
 async function load() {
@@ -296,8 +353,16 @@ iconProgressSelect.addEventListener("change", () =>
 alertsEnabledEl.addEventListener("change", () =>
   saveSettings({ alertsEnabled: alertsEnabledEl.checked })
 );
-alertPctInput.addEventListener("input", () => {
-  const v = Math.min(100, Math.max(1, Number(alertPctInput.value) || 90));
+// "change" (validation / perte de focus) et non "input" : en tapant « 50 »,
+// « 5 » était enregistré au passage et pouvait déclencher une notification.
+alertPctInput.addEventListener("change", () => {
+  const n = Number(alertPctInput.value);
+  if (alertPctInput.value === "" || !Number.isFinite(n)) {
+    load(); // champ vidé : on réaffiche la valeur enregistrée
+    return;
+  }
+  const v = Math.min(100, Math.max(1, Math.round(n)));
+  alertPctInput.value = v;
   saveSettings({ alertPct: v });
 });
 notifyOnResetEl.addEventListener("change", () =>
@@ -309,7 +374,11 @@ const VIEWS = ["main", "settings", "help", "changelog", "about"];
 
 function showView(name) {
   for (const v of VIEWS) $(`view-${v}`).classList.toggle("hidden", v !== name);
-  menuEl.classList.add("hidden");
+  closeMenu(false);
+  // focus sur le titre/retour de la vue (navigation clavier + lecteur d'écran)
+  const target =
+    name === "main" ? btnMenu : $(`view-${name}`).querySelector(".btn-back");
+  target?.focus();
 }
 btnSettings.addEventListener("click", () => showView("settings"));
 btnHelp.addEventListener("click", () => showView("help"));
@@ -496,12 +565,45 @@ buildAbout();
 
 // ---------- Header / menu ----------
 
+const menuItems = () => [...menuEl.querySelectorAll('[role="menuitem"]')];
+
+function openMenu() {
+  menuEl.classList.remove("hidden");
+  btnMenu.setAttribute("aria-expanded", "true");
+  menuItems()[0]?.focus();
+}
+
+function closeMenu(restoreFocus = true) {
+  if (menuEl.classList.contains("hidden")) return;
+  menuEl.classList.add("hidden");
+  btnMenu.setAttribute("aria-expanded", "false");
+  if (restoreFocus) btnMenu.focus();
+}
+
 btnMenu.addEventListener("click", (e) => {
   e.stopPropagation();
-  menuEl.classList.toggle("hidden");
+  if (menuEl.classList.contains("hidden")) openMenu();
+  else closeMenu();
 });
 document.addEventListener("click", (e) => {
-  if (!menuEl.contains(e.target)) menuEl.classList.add("hidden");
+  if (!menuEl.contains(e.target)) closeMenu(false);
+});
+// Clavier : Échap ferme, flèches/Début/Fin naviguent dans le menu.
+menuEl.addEventListener("keydown", (e) => {
+  const items = menuItems();
+  const i = items.indexOf(document.activeElement);
+  const go = (j) => {
+    e.preventDefault();
+    items[(j + items.length) % items.length]?.focus();
+  };
+  if (e.key === "Escape") {
+    e.preventDefault();
+    closeMenu();
+  } else if (e.key === "ArrowDown") go(i + 1);
+  else if (e.key === "ArrowUp") go(i - 1);
+  else if (e.key === "Home") go(0);
+  else if (e.key === "End") go(items.length - 1);
+  else if (e.key === "Tab") closeMenu(false);
 });
 
 // « Ouvrir le chat » = simple raccourci vers chat.mistral.ai.
@@ -513,7 +615,7 @@ btnRefresh.addEventListener("click", async () => {
   btnRefresh.classList.add("spin");
   consoSourceEl.textContent = t("refresh_in_progress");
   try {
-    await chrome.runtime.sendMessage({ type: "refreshBudget" });
+    await chrome.runtime.sendMessage({ type: "refreshBudget", force: true });
   } finally {
     await load();
     btnRefresh.classList.remove("spin");
@@ -524,6 +626,9 @@ btnChangelog.addEventListener("click", () => showView("changelog"));
 btnAbout.addEventListener("click", () => showView("about"));
 
 // Rafraîchit en direct quand le badge/les données/les réglages bougent.
+// Regroupé (une écriture de réglage + l'updateBadge qui suit = plusieurs
+// événements rapprochés) : un seul load() par rafale.
+let reloadTimer = null;
 chrome.storage.onChanged.addListener((changes, area) => {
   if (
     area === "local" &&
@@ -532,7 +637,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
       changes.subscriptionPlan ||
       changes.settings)
   ) {
-    load();
+    clearTimeout(reloadTimer);
+    reloadTimer = setTimeout(load, 50);
   }
 });
 

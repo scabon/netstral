@@ -159,7 +159,7 @@ results.push(
   await scenario("plan Vibe + Pro", "pro", (st) => {
     const p = [];
     if (st.badge?.mode !== "account") p.push(`badge.mode=${st.badge?.mode}`);
-    if (st.badge?.label !== "plan Vibe") p.push(`label=${st.badge?.label}`);
+    if (st.badge?.labelKey !== "badge_plan_vibe") p.push(`labelKey=${st.badge?.labelKey}`);
     if (st.badge?.pct !== 21) p.push(`pct=${st.badge?.pct}`);
     if (st.badge?.color !== "#1a7f37") p.push(`color=${st.badge?.color}`);
     if (st.badge?.total !== 255) p.push(`total=${st.badge?.total}`);
@@ -174,7 +174,7 @@ results.push(
     const p = [];
     if (st.account?.subscriptionPlan?.plan !== "enterprise")
       p.push(`plan=${JSON.stringify(st.account?.subscriptionPlan)}`);
-    if (st.badge?.label !== "plan Vibe") p.push(`label=${st.badge?.label}`);
+    if (st.badge?.labelKey !== "badge_plan_vibe") p.push(`labelKey=${st.badge?.labelKey}`);
     return p;
   })
 );

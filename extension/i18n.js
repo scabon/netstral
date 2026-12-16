@@ -29,8 +29,8 @@ const I18N_MESSAGES = {
     badge_plan_vibe: "plan Vibe",
     badge_allocation: "allocation API",
     badge_payg: "crédits PAYG",
-    badge_month_suffix: " — mois en cours : {p} %",
-    badge_projection_suffix: " — projeté fin de mois : {p} %",
+    badge_month_suffix: " — période écoulée : {p} %",
+    badge_projection_suffix: " — projeté fin de période : {p} %",
     plan_label: "Type de plan",
     plan_free: "Gratuit",
     plan_pro: "Pro",
@@ -65,6 +65,10 @@ const I18N_MESSAGES = {
     proj_100_before: "À ce rythme, 100 % atteints dans ~{n} j (avant la réinitialisation)",
     proj_100_after: "À ce rythme, 100 % atteints dans ~{n} j (après la réinitialisation)",
     proj_100_none: "Aucune conso pour l'instant — 100 % hors de portée à ce rythme.",
+    proj_too_early: "Projection disponible à partir du {n}e jour de la période (trop peu de recul avant).",
+    menu_label: "Menu",
+    perm_needed: "Netstral n'a pas accès à console.mistral.ai / admin.mistral.ai : impossible de lire votre conso.",
+    perm_grant_btn: "Autoriser l'accès",
     notif_title: "Netstral — consommation à {pct} %",
     notif_body: "{label} : {pct} % du budget consommé ({amount}).",
     // réglages (dans la pop-up)
@@ -80,7 +84,7 @@ const I18N_MESSAGES = {
     set_notify_reset: "Me notifier à la réinitialisation du quota",
     set_icon_progress_label: "Barre sur l'icône",
     set_icon_progress_none: "Aucune",
-    set_icon_progress_month: "Avancement du mois",
+    set_icon_progress_month: "Avancement de la période",
     set_icon_progress_projection: "Projection du quota (fin de mois)",
     notif_reset_title: "Netstral — quota réinitialisé",
     notif_reset_body: "Nouveau cycle de facturation : la consommation repart de 0.",
@@ -142,8 +146,8 @@ const I18N_MESSAGES = {
     badge_plan_vibe: "Vibe plan",
     badge_allocation: "API allowance",
     badge_payg: "PAYG credits",
-    badge_month_suffix: " — month so far: {p} %",
-    badge_projection_suffix: " — projected end of month: {p} %",
+    badge_month_suffix: " — billing period elapsed: {p} %",
+    badge_projection_suffix: " — projected end of period: {p} %",
     plan_label: "Plan type",
     plan_free: "Free",
     plan_pro: "Pro",
@@ -178,6 +182,10 @@ const I18N_MESSAGES = {
     proj_100_before: "At this rate, 100 % reached in ~{n} d (before reset)",
     proj_100_after: "At this rate, 100 % reached in ~{n} d (after reset)",
     proj_100_none: "No usage yet — 100 % out of reach at this rate.",
+    proj_too_early: "Projection available from day {n} of the billing period (not enough data before).",
+    menu_label: "Menu",
+    perm_needed: "Netstral can't access console.mistral.ai / admin.mistral.ai, so it can't read your usage.",
+    perm_grant_btn: "Grant access",
     notif_title: "Netstral — usage at {pct} %",
     notif_body: "{label}: {pct} % of the budget used ({amount}).",
     set_title: "Settings",
@@ -192,7 +200,7 @@ const I18N_MESSAGES = {
     set_notify_reset: "Notify me when the quota resets",
     set_icon_progress_label: "Bar on the icon",
     set_icon_progress_none: "None",
-    set_icon_progress_month: "Month progress",
+    set_icon_progress_month: "Billing period progress",
     set_icon_progress_projection: "Quota projection (end of month)",
     notif_reset_title: "Netstral — quota reset",
     notif_reset_body: "New billing cycle: usage is back to 0.",
@@ -262,6 +270,10 @@ function applyI18n(root, t) {
   }
   for (const el of root.querySelectorAll("[data-i18n-title]")) {
     el.setAttribute("title", t(el.getAttribute("data-i18n-title")));
+  }
+  // Boutons icône (emoji/symbole) : nom accessible explicite.
+  for (const el of root.querySelectorAll("[data-i18n-aria]")) {
+    el.setAttribute("aria-label", t(el.getAttribute("data-i18n-aria")));
   }
 }
 
